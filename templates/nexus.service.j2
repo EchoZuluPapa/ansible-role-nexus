@@ -1,0 +1,25 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Sonatype Nexus Repository
+Documentation=https://help.sonatype.com/en/sonatype-nexus-repository.html
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor={{ nexus_data_dir }}
+
+[Service]
+Type=simple
+User={{ nexus_user }}
+Group={{ nexus_group }}
+{% if nexus_java_home %}
+Environment=APP_JAVA_HOME={{ nexus_java_home }}
+{% endif %}
+ExecStart={{ nexus_app_dir }}/bin/nexus run
+LimitNOFILE={{ nexus_limit_nofile }}
+Restart=on-failure
+RestartSec=10
+# The JVM exits 143 on SIGTERM; give it time to shut the database down cleanly.
+SuccessExitStatus=143
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target

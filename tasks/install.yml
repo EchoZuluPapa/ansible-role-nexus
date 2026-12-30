@@ -1,0 +1,108 @@
+# SPDX-License-Identifier: MIT
+---
+- name: Install packages needed to unpack Nexus
+  ansible.builtin.package:
+    name:
+      - tar
+      - gzip
+    state: present
+
+- name: Create the nexus group
+  ansible.builtin.group:
+    name: "{{ nexus_group }}"
+    gid: "{{ nexus_gid | default(omit, true) }}"
+    system: true
+
+- name: Create the nexus user
+  ansible.builtin.user:
+    name: "{{ nexus_user }}"
+    uid: "{{ nexus_uid | default(omit, true) }}"
+    group: "{{ nexus_group }}"
+    home: "{{ nexus_data_dir }}"
+    create_home: false
+    shell: /sbin/nologin
+    system: true
+    comment: Sonatype Nexus Repository
+
+- name: Create the install directory
+  ansible.builtin.file:
+    path: "{{ nexus_install_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# The work dir is often a dedicated data-disk mount point, so only ensure it exists.
+- name: Create the work directory
+  ansible.builtin.file:
+    path: "{{ nexus_work_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Create the data directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ nexus_user }}"
+    group: "{{ nexus_group }}"
+    mode: "0750"
+  loop:
+    - "{{ nexus_data_dir }}"
+    - "{{ nexus_data_dir }}/etc"
+    - "{{ nexus_data_dir }}/log"
+    - "{{ nexus_data_dir }}/tmp"
+
+- name: Check whether this release is already unpacked - {{ nexus_version }}
+  ansible.builtin.stat:
+    path: "{{ nexus_install_dir }}/nexus-{{ nexus_version }}/bin/nexus"
+  register: nexus_release_bin
+
+# Nothing past this point can be previewed until the release is on disk.
+- name: Stop the check-mode preview before the download
+  when:
+    - ansible_check_mode
+    - not nexus_release_bin.stat.exists
+  block:
+    - name: Report what would happen
+      ansible.builtin.debug:
+        msg: "Check mode: Nexus {{ nexus_version }} would be downloaded, installed and configured."
+
+    - name: End the role
+      ansible.builtin.meta: end_role
+
+- name: Download and unpack Nexus {{ nexus_version }}
+  when: not nexus_release_bin.stat.exists
+  block:
+    - name: Download Nexus {{ nexus_version }}
+      ansible.builtin.get_url:
+        url: "{{ nexus_download_url }}"
+        dest: "{{ nexus_download_dir }}/{{ nexus_archive }}"
+        checksum: "{{ nexus_download_checksum }}"
+        mode: "0644"
+        timeout: 120
+
+    - name: Unpack Nexus {{ nexus_version }}
+      ansible.builtin.unarchive:
+        src: "{{ nexus_download_dir }}/{{ nexus_archive }}"
+        dest: "{{ nexus_install_dir }}"
+        remote_src: true
+        owner: root
+        group: root
+        # The tarball ships an empty sonatype-work skeleton; ours is managed above.
+        exclude:
+          - sonatype-work
+          - sonatype-work/*
+        creates: "{{ nexus_install_dir }}/nexus-{{ nexus_version }}/bin/nexus"
+  always:
+    - name: Remove the downloaded archive
+      ansible.builtin.file:
+        path: "{{ nexus_download_dir }}/{{ nexus_archive }}"
+        state: absent
+
+- name: Point the nexus symlink at release {{ nexus_version }}
+  ansible.builtin.file:
+    src: "{{ nexus_install_dir }}/nexus-{{ nexus_version }}"
+    dest: "{{ nexus_app_dir }}"
+    state: link
+    force: true
+  notify: Restart nexus

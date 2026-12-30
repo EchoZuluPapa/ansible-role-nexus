@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: MIT
+---
+# vmoptions is edited in place (rather than templated) so the module/--add-opens
+# flags Sonatype ships with each release are kept across upgrades.
+- name: Configure JVM options
+  ansible.builtin.lineinfile:
+    path: "{{ nexus_install_dir }}/nexus-{{ nexus_version }}/bin/nexus.vmoptions"
+    regexp: "{{ item.regexp }}"
+    line: "{{ item.line }}"
+    state: "{{ item.state | default('present') }}"
+  loop:
+    - { regexp: '^-Xms', line: "-Xms{{ nexus_jvm_min_heap }}" }
+    - { regexp: '^-Xmx', line: "-Xmx{{ nexus_jvm_max_heap }}" }
+    - regexp: '^-XX:MaxDirectMemorySize='
+      line: "-XX:MaxDirectMemorySize={{ nexus_jvm_max_direct_memory }}"
+      state: "{{ 'present' if nexus_jvm_max_direct_memory else 'absent' }}"
+    - { regexp: '^-XX:LogFile=', line: "-XX:LogFile={{ nexus_data_dir }}/log/jvm.log" }
+    - { regexp: '^-Dkaraf\.data=', line: "-Dkaraf.data={{ nexus_data_dir }}" }
+    - { regexp: '^-Dkaraf\.log=', line: "-Dkaraf.log={{ nexus_data_dir }}/log" }
+    - { regexp: '^-Djava\.io\.tmpdir=', line: "-Djava.io.tmpdir={{ nexus_data_dir }}/tmp" }
+  loop_control:
+    label: "{{ item.line }}"
+  notify: Restart nexus
+
+- name: Configure extra JVM options
+  ansible.builtin.lineinfile:
+    path: "{{ nexus_install_dir }}/nexus-{{ nexus_version }}/bin/nexus.vmoptions"
+    line: "{{ item }}"
+  loop: "{{ nexus_jvm_extra_options }}"
+  notify: Restart nexus
+
+- name: Configure nexus.properties
+  ansible.builtin.template:
+    src: nexus.properties.j2
+    dest: "{{ nexus_data_dir }}/etc/nexus.properties"
+    owner: "{{ nexus_user }}"
+    group: "{{ nexus_group }}"
+    mode: "0640" # may contain database credentials
+  notify: Restart nexus
+
+- name: Install the systemd unit
+  ansible.builtin.template:
+    src: nexus.service.j2
+    dest: /etc/systemd/system/nexus.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart nexus
+
+- name: Check for firewalld
+  ansible.builtin.stat:
+    path: /usr/sbin/firewalld
+  register: nexus_firewalld_bin
+  when: nexus_configure_firewalld | bool
+
+- name: Open the Nexus port in firewalld
+  ansible.posix.firewalld:
+    port: "{{ nexus_application_port }}/tcp"
+    permanent: true
+    immediate: true
+    state: enabled
+  when:
+    - nexus_configure_firewalld | bool
+    - nexus_firewalld_bin.stat.exists

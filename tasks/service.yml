@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: MIT
+---
+- name: Enable and start nexus
+  ansible.builtin.systemd_service:
+    name: nexus
+    enabled: "{{ nexus_service_enabled }}"
+    state: "{{ nexus_service_state }}"
+    daemon_reload: true
+  register: nexus_service
+
+# Apply pending config/upgrade restarts now, before talking to the API.
+- name: Restart nexus if its configuration changed
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for nexus to become writable
+  ansible.builtin.uri:
+    url: "{{ nexus_api_url }}/service/rest/v1/status/writable"
+    status_code: 200
+  register: nexus_status
+  until: nexus_status.status == 200
+  retries: "{{ nexus_startup_retries }}"
+  delay: "{{ nexus_startup_delay }}"
+  when: nexus_service_state == 'started'
+
+- name: Find old Nexus releases
+  ansible.builtin.find:
+    paths: "{{ nexus_install_dir }}"
+    patterns: "nexus-3.*"
+    excludes: "nexus-{{ nexus_version }}"
+    file_type: directory
+  register: nexus_old_releases
+  when: nexus_purge_old_versions | bool
+
+- name: Remove old Nexus releases
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ nexus_old_releases.files | default([]) }}"
+  loop_control:
+    label: "{{ item.path }}"
+  when: nexus_purge_old_versions | bool

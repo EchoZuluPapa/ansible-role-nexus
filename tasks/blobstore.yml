@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: MIT
+# Manage one blob store (loop_var: nexus_blobstore). Inherits auth defaults from api.yml.
+---
+- name: "Blob store | Work out the desired state - {{ nexus_blobstore.name }}"
+  ansible.builtin.set_fact:
+    nexus_blobstore_type: "{{ nexus_blobstore.type | default('file') | lower }}"
+    nexus_blobstore_body: >-
+      {{ nexus_blobstore | dict2items
+         | rejectattr('key', 'in', ['type', 'state'])
+         | items2dict }}
+    nexus_blobstore_exists: >-
+      {{ nexus_blobstore.name in (nexus_blobstores_current.json | map(attribute='name')) }}
+
+- name: "Blob store | Delete - {{ nexus_blobstore.name }}"
+  ansible.builtin.uri:
+    url: "{{ nexus_api_url }}/service/rest/v1/blobstores/{{ nexus_blobstore.name | urlencode }}"
+    method: DELETE
+    status_code: 204
+  changed_when: true
+  when:
+    - nexus_blobstore.state | default('present') == 'absent'
+    - nexus_blobstore_exists
+
+- name: "Blob store | Create - {{ nexus_blobstore.name }}"
+  ansible.builtin.uri:
+    url: "{{ nexus_api_url }}/service/rest/v1/blobstores/{{ nexus_blobstore_type }}"
+    method: POST
+    body: "{{ nexus_blobstore_body }}"
+    status_code: [200, 201, 204]
+  changed_when: true
+  when:
+    - nexus_blobstore.state | default('present') == 'present'
+    - not nexus_blobstore_exists
+
+- name: "Blob store | Update - {{ nexus_blobstore.name }}"
+  when:
+    - nexus_blobstore.state | default('present') == 'present'
+    - nexus_blobstore_exists
+  block:
+    - name: "Blob store | Get current settings - {{ nexus_blobstore.name }}"
+      ansible.builtin.uri:
+        url: "{{ nexus_api_url }}/service/rest/v1/blobstores/{{ nexus_blobstore_type }}/{{ nexus_blobstore.name | urlencode }}"
+      check_mode: false
+      register: nexus_blobstore_current
+
+    - name: "Blob store | Apply settings - {{ nexus_blobstore.name }}"
+      ansible.builtin.uri:
+        url: "{{ nexus_api_url }}/service/rest/v1/blobstores/{{ nexus_blobstore_type }}/{{ nexus_blobstore.name | urlencode }}"
+        method: PUT
+        body: "{{ nexus_blobstore_body }}"
+        status_code: [200, 204]
+      changed_when: true
+      when: >-
+        nexus_blobstore_current.json
+        != (nexus_blobstore_current.json | combine(nexus_blobstore_body | dict2items
+             | rejectattr('key', 'eq', 'name') | items2dict, recursive=true))

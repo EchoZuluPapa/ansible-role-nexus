@@ -1,0 +1,4 @@
+---
+collections:
+  - name: ansible.posix # firewalld task
+  - name: containers.podman # tests/inventory connection plugin

@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: MIT
+# Manage one repository (loop_var: nexus_repo). Inherits auth defaults from api.yml.
+---
+- name: "Repository | Work out the desired state - {{ nexus_repo.name }}"
+  ansible.builtin.set_fact:
+    nexus_repo_state: "{{ nexus_repo.state | default('present') }}"
+    nexus_repo_body: >-
+      {{ {'online': true} | combine(nexus_repo | dict2items
+         | rejectattr('key', 'in', ['format', 'type', 'state'])
+         | items2dict) }}
+    nexus_repo_existing: >-
+      {{ nexus_repositories_current.json
+         | selectattr('name', 'eq', nexus_repo.name) | first | default({}) }}
+
+# The API reports writePolicy upper-cased (ALLOW_ONCE) whatever case it was set in.
+- name: "Repository | Normalise values for comparison - {{ nexus_repo.name }}"
+  ansible.builtin.set_fact:
+    nexus_repo_compare: >-
+      {{ nexus_repo_body | combine({'storage': {'writePolicy': nexus_repo_body.storage.writePolicy | upper}}, recursive=true)
+         if (nexus_repo_body.storage.writePolicy | default('')) | length > 0 else nexus_repo_body }}
+
+- name: "Repository | Check format and type are set - {{ nexus_repo.name }}"
+  ansible.builtin.assert:
+    that:
+      - nexus_repo.format is defined
+      - nexus_repo.type in ['hosted', 'proxy', 'group']
+    fail_msg: "Repository {{ nexus_repo.name }} needs 'format' and 'type' (hosted|proxy|group)"
+    quiet: true
+  when: nexus_repo_state == 'present'
+
+- name: "Repository | Delete - {{ nexus_repo.name }}"
+  ansible.builtin.uri:
+    url: "{{ nexus_api_url }}/service/rest/v1/repositories/{{ nexus_repo.name | urlencode }}"
+    method: DELETE
+    status_code: 204
+  changed_when: true
+  when:
+    - nexus_repo_state == 'absent'
+    - nexus_repo_existing | length > 0
+
+- name: "Repository | Create - {{ nexus_repo.name }}"
+  ansible.builtin.uri:
+    url: "{{ nexus_api_url }}/service/rest/v1/repositories/{{ nexus_repo.format }}/{{ nexus_repo.type }}"
+    method: POST
+    body: "{{ nexus_repo_body }}"
+    status_code: 201
+  changed_when: true
+  when:
+    - nexus_repo_state == 'present'
+    - nexus_repo_existing | length == 0
+
+# Only keys present in the desired body are compared, so server-side defaults
+# don't cause drift. Write-only fields (e.g. proxy passwords) are never returned
+# and will therefore always trigger an update.
+- name: "Repository | Update - {{ nexus_repo.name }}"
+  ansible.builtin.uri:
+    url: "{{ nexus_api_url }}/service/rest/v1/repositories/{{ nexus_repo.format }}/{{ nexus_repo.type }}/{{ nexus_repo.name | urlencode }}"
+    method: PUT
+    body: "{{ nexus_repo_body }}"
+    status_code: 204
+  changed_when: true
+  when:
+    - nexus_repo_state == 'present'
+    - nexus_repo_existing | length > 0
+    - nexus_repo_existing != (nexus_repo_existing | combine(nexus_repo_compare, recursive=true))

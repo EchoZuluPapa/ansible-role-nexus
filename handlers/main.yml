@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT
+---
+- name: Restart nexus
+  ansible.builtin.systemd_service:
+    name: nexus
+    state: restarted
+    daemon_reload: true
+  when: nexus_service_state == 'started'
+  notify: Wait for nexus
+
+- name: Wait for nexus
+  ansible.builtin.uri:
+    url: "{{ nexus_api_url }}/service/rest/v1/status/writable"
+    status_code: 200
+  register: nexus_handler_status
+  until: nexus_handler_status.status == 200
+  retries: "{{ nexus_startup_retries }}"
+  delay: "{{ nexus_startup_delay }}"

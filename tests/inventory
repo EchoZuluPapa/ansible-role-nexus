@@ -1,0 +1,2 @@
+# Local smoke test: podman run -d --name nexus-test --systemd=always docker.io/rockylinux/rockylinux:9-ubi-init
+nexus-test ansible_connection=containers.podman.podman ansible_python_interpreter=/usr/bin/python3

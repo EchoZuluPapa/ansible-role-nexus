@@ -1,0 +1,32 @@
+---
+- name: Smoke-test the nexus role
+  hosts: all
+  become: true
+  vars:
+    nexus_admin_password: "ChangeMe-Test-123"
+    nexus_eula_accepted: true
+    nexus_jvm_min_heap: 1g
+    nexus_jvm_max_heap: 1g
+    nexus_security_realms:
+      - NexusAuthenticatingRealm
+      - DockerToken
+    nexus_blobstores:
+      - name: pypi
+        path: pypi
+    nexus_repositories:
+      - name: pypi-proxy
+        format: pypi
+        type: proxy
+        storage: {blobStoreName: pypi, strictContentTypeValidation: true}
+        proxy: {remoteUrl: "https://pypi.org", contentMaxAge: 1440, metadataMaxAge: 1440}
+        negativeCache: {enabled: true, timeToLive: 1440}
+        httpClient: {blocked: false, autoBlock: true}
+      - name: raw-hosted
+        format: raw
+        type: hosted
+        storage: {blobStoreName: default, strictContentTypeValidation: false, writePolicy: allow_once}
+      - name: nuget-group
+        state: absent
+  roles:
+    # The repo root is the role, whatever the checkout directory is called.
+    - role: "{{ playbook_dir }}/.." # noqa: role-name[path]

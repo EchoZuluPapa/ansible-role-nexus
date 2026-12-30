@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MIT
+galaxy_info:
+  role_name: nexus
+  namespace: echozulupapa
+  author: Jason McFarland
+  description: Install, upgrade and configure Sonatype Nexus Repository 3 (tarball + systemd, managed via the REST API).
+  company: EchoZuluPapa
+  license: MIT
+  min_ansible_version: "2.18" # meta: end_role
+  platforms:
+    - name: EL
+      versions:
+        - "9"
+  galaxy_tags:
+    - nexus
+    - sonatype
+    - repository
+    - artifacts
+
+dependencies: []

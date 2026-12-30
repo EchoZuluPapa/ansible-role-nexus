@@ -1,0 +1,110 @@
+# SPDX-License-Identifier: MIT
+---
+# ---------------------------------------------------------------------------
+# Installation
+# ---------------------------------------------------------------------------
+# Bump to upgrade: the new release is unpacked next to the old one and the
+# "nexus" symlink is switched over, then the service is restarted.
+nexus_version: "3.98.1-01"
+nexus_arch: "{{ 'aarch_64' if ansible_facts['architecture'] == 'aarch64' else 'x86_64' }}"
+nexus_archive: "nexus-{{ nexus_version }}-linux-{{ nexus_arch }}.tar.gz"
+nexus_download_url: "https://download.sonatype.com/nexus/3/{{ nexus_archive }}"
+# get_url fetches and verifies the published checksum file
+nexus_download_checksum: "sha256:{{ nexus_download_url }}.sha256"
+nexus_download_dir: /var/tmp
+
+# Program files (root-owned, read-only for the service)
+nexus_install_dir: /opt/sonatype
+nexus_app_dir: "{{ nexus_install_dir }}/nexus" # symlink to the active release
+# Data (blob stores, database, logs, config) - owned by the nexus user
+nexus_work_dir: "{{ nexus_install_dir }}/sonatype-work"
+nexus_data_dir: "{{ nexus_work_dir }}/nexus3"
+
+# Remove unpacked releases other than nexus_version after a successful upgrade
+nexus_purge_old_versions: true
+
+nexus_user: nexus
+nexus_group: nexus
+nexus_uid: null # let the system pick
+nexus_gid: null
+
+# ---------------------------------------------------------------------------
+# JVM (bin/nexus.vmoptions)
+# ---------------------------------------------------------------------------
+# Sonatype sizing guide: heap ~2.7G for small instances, keep total
+# (heap + direct memory) well under the host's RAM.
+nexus_jvm_min_heap: 2703m
+nexus_jvm_max_heap: 2703m
+nexus_jvm_max_direct_memory: null # e.g. 2703m; null leaves JVM default
+nexus_jvm_extra_options: [] # e.g. ["-Djava.net.preferIPv4Stack=true"]
+nexus_java_home: null # null = use the JDK bundled with Nexus
+nexus_limit_nofile: 65536
+
+# ---------------------------------------------------------------------------
+# Application ($data-dir/etc/nexus.properties)
+# ---------------------------------------------------------------------------
+nexus_application_host: 0.0.0.0
+nexus_application_port: 8081
+nexus_context_path: /
+# Any additional nexus.properties entries, e.g. external PostgreSQL:
+#   nexus.datastore.nexus.jdbcUrl: jdbc:postgresql://db:5432/nexus
+#   nexus.datastore.nexus.username: nexus
+#   nexus.datastore.nexus.password: "{{ vault_nexus_db_password }}"
+nexus_properties: {}
+
+# Open the HTTP port in firewalld (only if firewalld is installed)
+nexus_configure_firewalld: false
+
+# ---------------------------------------------------------------------------
+# Service
+# ---------------------------------------------------------------------------
+nexus_service_enabled: true
+nexus_service_state: started
+# How long to wait for Nexus to become writable after (re)start
+nexus_startup_retries: 60
+nexus_startup_delay: 5
+
+# ---------------------------------------------------------------------------
+# Management through the REST API
+# ---------------------------------------------------------------------------
+# Requires nexus_admin_password. Everything below is skipped when false.
+nexus_manage_config: true
+nexus_api_url: "http://127.0.0.1:{{ nexus_application_port }}{{ nexus_context_path | regex_replace('/$', '') }}"
+nexus_admin_user: admin
+# On a fresh install the generated password in admin.password is replaced by
+# this one. Keep it in a vault / lookup, never in plain text.
+# nexus_admin_password: ""
+
+# Community Edition requires accepting the EULA before it can be used.
+# Set to true to accept it on your behalf
+# (https://links.sonatype.com/products/nxrm3/ce-eula).
+nexus_eula_accepted: false
+
+nexus_anonymous_access: false
+nexus_anonymous_user_id: anonymous
+
+# Active security realms, in order. Common additions:
+#   DockerToken, NpmToken, NuGetApiKey, ConanToken, LdapRealm, rutauth-realm
+nexus_security_realms:
+  - NexusAuthenticatingRealm
+
+# Blob stores. Each item is the REST API body plus "type" (file|s3, default
+# file) and "state" (present|absent, default present). Example:
+#   - name: docker
+#     path: docker            # relative to $data-dir/blobs
+#     softQuota: {type: spaceRemainingQuota, limit: 1073741824}
+nexus_blobstores: []
+
+# Repositories. Each item is the REST API body for
+# /service/rest/v1/repositories/{format}/{type} plus "format", "type" and
+# optional "state" (present|absent). Examples:
+#   - name: pypi-proxy
+#     format: pypi
+#     type: proxy
+#     storage: {blobStoreName: default, strictContentTypeValidation: true}
+#     proxy: {remoteUrl: "https://pypi.org", contentMaxAge: 1440, metadataMaxAge: 1440}
+#     negativeCache: {enabled: true, timeToLive: 1440}
+#     httpClient: {blocked: false, autoBlock: true}
+#   - name: maven-central
+#     state: absent
+nexus_repositories: []

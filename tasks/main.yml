@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: MIT
+---
+- name: Install Nexus
+  ansible.builtin.import_tasks: install.yml
+  tags: [nexus, nexus_install]
+
+- name: Configure Nexus
+  ansible.builtin.import_tasks: configure.yml
+  tags: [nexus, nexus_configure]
+
+- name: Manage the Nexus service
+  ansible.builtin.import_tasks: service.yml
+  tags: [nexus, nexus_service]
+
+- name: Manage Nexus through the REST API
+  ansible.builtin.include_tasks:
+    file: api.yml
+    apply:
+      tags: [nexus, nexus_api]
+  when:
+    - nexus_manage_config | bool
+    - nexus_service_state == 'started'
+  tags: [nexus, nexus_api]

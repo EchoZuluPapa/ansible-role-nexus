@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+# Overrides for {{ nexus_app_dir }}/etc/nexus-default.properties
+application-host={{ nexus_application_host }}
+application-port={{ nexus_application_port }}
+nexus-context-path={{ nexus_context_path }}
+{% for key, value in nexus_properties | dictsort %}
+{{ key }}={{ value }}
+{% endfor %}

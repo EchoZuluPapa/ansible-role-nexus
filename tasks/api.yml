@@ -1,0 +1,162 @@
+# SPDX-License-Identifier: MIT
+---
+# All modifying requests run only when a preceding GET shows drift, so they
+# report "changed" honestly. GETs run in check mode too (check_mode: false).
+
+- name: Require an admin password for API management
+  ansible.builtin.assert:
+    that:
+      - nexus_admin_password is defined
+      - nexus_admin_password | length >= 8
+    fail_msg: >-
+      Set nexus_admin_password (8+ characters, from a vault or lookup) or
+      disable API management with nexus_manage_config: false.
+    quiet: true
+
+- name: Check for the generated initial admin password
+  ansible.builtin.stat:
+    path: "{{ nexus_data_dir }}/admin.password"
+  register: nexus_initial_password_file
+
+- name: Replace the generated admin password
+  when: nexus_initial_password_file.stat.exists
+  block:
+    - name: Read the generated admin password
+      ansible.builtin.slurp:
+        src: "{{ nexus_data_dir }}/admin.password"
+      register: nexus_initial_password
+      no_log: true
+
+    - name: Set the admin password
+      ansible.builtin.uri:
+        url: "{{ nexus_api_url }}/service/rest/v1/security/users/{{ nexus_admin_user }}/change-password"
+        method: PUT
+        url_username: "{{ nexus_admin_user }}"
+        url_password: "{{ nexus_initial_password.content | b64decode | trim }}"
+        force_basic_auth: true
+        headers:
+          Content-Type: text/plain
+        body: "{{ nexus_admin_password }}"
+        status_code: 204
+      changed_when: true
+      no_log: true
+
+    - name: Remove the generated admin password file
+      ansible.builtin.file:
+        path: "{{ nexus_data_dir }}/admin.password"
+        state: absent
+
+- name: Configure Nexus
+  module_defaults:
+    ansible.builtin.uri:
+      url_username: "{{ nexus_admin_user }}"
+      url_password: "{{ nexus_admin_password }}"
+      force_basic_auth: true
+      body_format: json
+      return_content: true
+  block:
+    - name: Verify the admin credentials
+      ansible.builtin.uri:
+        url: "{{ nexus_api_url }}/service/rest/v1/security/users?userId={{ nexus_admin_user }}"
+        status_code: 200
+      check_mode: false
+
+    # --- EULA (Community Edition only; Pro returns 404) ------------------------
+    - name: Get the EULA status
+      ansible.builtin.uri:
+        url: "{{ nexus_api_url }}/service/rest/v1/system/eula"
+        status_code: [200, 404]
+      check_mode: false
+      register: nexus_eula
+
+    - name: Accept the Community Edition EULA
+      ansible.builtin.uri:
+        url: "{{ nexus_api_url }}/service/rest/v1/system/eula"
+        method: POST
+        body:
+          accepted: true
+          disclaimer: "{{ nexus_eula.json.disclaimer }}"
+        status_code: [200, 204]
+      changed_when: true
+      when:
+        - nexus_eula.status == 200
+        - not nexus_eula.json.accepted
+        - nexus_eula_accepted | bool
+
+    - name: Warn that the EULA has not been accepted
+      ansible.builtin.debug:
+        msg: >-
+          The Nexus Community Edition EULA has not been accepted; Nexus will
+          refuse most requests until it is. Review it and set
+          nexus_eula_accepted: true.
+      when:
+        - nexus_eula.status == 200
+        - not nexus_eula.json.accepted
+        - not nexus_eula_accepted | bool
+
+    # --- Anonymous access ------------------------------------------------------
+    - name: Get anonymous access settings
+      ansible.builtin.uri:
+        url: "{{ nexus_api_url }}/service/rest/v1/security/anonymous"
+      check_mode: false
+      register: nexus_anonymous
+
+    - name: Configure anonymous access
+      vars:
+        nexus_anonymous_desired:
+          enabled: "{{ nexus_anonymous_access | bool }}"
+          userId: "{{ nexus_anonymous_user_id }}"
+          realmName: NexusAuthorizingRealm
+      ansible.builtin.uri:
+        url: "{{ nexus_api_url }}/service/rest/v1/security/anonymous"
+        method: PUT
+        body: "{{ nexus_anonymous_desired }}"
+        status_code: 200
+      changed_when: true
+      when: nexus_anonymous.json | combine(nexus_anonymous_desired) != nexus_anonymous.json
+
+    # --- Security realms -------------------------------------------------------
+    - name: Get active security realms
+      ansible.builtin.uri:
+        url: "{{ nexus_api_url }}/service/rest/v1/security/realms/active"
+      check_mode: false
+      register: nexus_realms
+
+    - name: Configure active security realms
+      ansible.builtin.uri:
+        url: "{{ nexus_api_url }}/service/rest/v1/security/realms/active"
+        method: PUT
+        body: "{{ nexus_security_realms }}"
+        status_code: 204
+      changed_when: true
+      when: nexus_realms.json != nexus_security_realms
+
+    # --- Blob stores -----------------------------------------------------------
+    - name: Get blob stores
+      ansible.builtin.uri:
+        url: "{{ nexus_api_url }}/service/rest/v1/blobstores"
+      check_mode: false
+      register: nexus_blobstores_current
+      when: nexus_blobstores | length > 0
+
+    - name: Manage blob stores
+      ansible.builtin.include_tasks: blobstore.yml
+      loop: "{{ nexus_blobstores }}"
+      loop_control:
+        loop_var: nexus_blobstore
+        label: "{{ nexus_blobstore.name }}"
+
+    # --- Repositories ----------------------------------------------------------
+    - name: Get repository settings
+      ansible.builtin.uri:
+        url: "{{ nexus_api_url }}/service/rest/v1/repositorySettings"
+      check_mode: false
+      register: nexus_repositories_current
+      when: nexus_repositories | length > 0
+
+    - name: Manage repositories
+      ansible.builtin.include_tasks: repository.yml
+      loop: "{{ nexus_repositories }}"
+      loop_control:
+        loop_var: nexus_repo
+        label: "{{ nexus_repo.name }}"
