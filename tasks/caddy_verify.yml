@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT
+---
+# Connect to the local Caddy with the real hostname (SNI + certificate name
+# check) without depending on how DNS resolves on this host. Retries cover
+# the first certificate issuance, which can take a minute with DNS-01.
+# uri has no equivalent of --resolve, hence curl.
+- name: Wait for Caddy to serve Nexus over HTTPS # noqa: command-instead-of-module
+  ansible.builtin.command: >-
+    curl --silent --show-error --output /dev/null --write-out '%{http_code}'
+    --max-time 10 {{ '' if nexus_caddy_verify_tls | bool else '--insecure' }}
+    --resolve {{ nexus_caddy_hostnames[0] }}:{{ nexus_caddy_https_port }}:127.0.0.1
+    https://{{ nexus_caddy_hostnames[0] }}:{{ nexus_caddy_https_port }}{{ nexus_context_path | regex_replace('/$', '') }}/service/rest/v1/status
+  register: nexus_caddy_https
+  until: nexus_caddy_https.stdout == '200'
+  retries: "{{ nexus_caddy_verify_retries }}"
+  delay: "{{ nexus_caddy_verify_delay }}"
+  changed_when: false
+  failed_when: nexus_caddy_https.stdout != '200'

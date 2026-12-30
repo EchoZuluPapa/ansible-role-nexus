@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT
+---
+- name: Install trusted root CAs
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ nexus_ca_trust_anchor_dir }}/{{ item | basename | regex_replace('\\.(pem|crt|cer)$', '') }}.pem"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ nexus_ca_trust_files }}"
+  register: nexus_ca_trust_copy
+
+# Run now rather than from a handler: Caddy and the JVM read the result later in this play.
+- name: Update the system trust store # noqa: no-handler
+  ansible.builtin.command: "{{ nexus_ca_trust_update_command }}"
+  changed_when: true
+  when: nexus_ca_trust_copy is changed
+  notify: Restart nexus # the JVM only reads its trust store at startup

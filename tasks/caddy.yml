@@ -1,0 +1,212 @@
+# SPDX-License-Identifier: MIT
+---
+- name: Validate Caddy settings
+  ansible.builtin.assert:
+    that:
+      - nexus_caddy_hostnames | length > 0
+      - nexus_caddy_acme_directory is match('^https://')
+      - nexus_caddy_environment.values() | map('string') | select('search', "['\n]") | list | length == 0
+    fail_msg: >-
+      nexus_caddy_hostnames must not be empty, nexus_caddy_acme_directory must be
+      an https:// URL and nexus_caddy_environment values must not contain single
+      quotes or newlines.
+    quiet: true
+
+- name: Create the caddy group
+  ansible.builtin.group:
+    name: "{{ nexus_caddy_group }}"
+    system: true
+
+- name: Create the caddy user
+  ansible.builtin.user:
+    name: "{{ nexus_caddy_user }}"
+    group: "{{ nexus_caddy_group }}"
+    home: "{{ nexus_caddy_data_dir }}"
+    create_home: false
+    shell: /sbin/nologin
+    system: true
+    comment: Caddy web server
+
+- name: Create Caddy directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ nexus_caddy_group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ nexus_caddy_config_dir }}", owner: root, mode: "0750" }
+    - { path: "{{ nexus_caddy_data_dir }}", owner: "{{ nexus_caddy_user }}", mode: "0750" }
+
+# ---------------------------------------------------------------------------
+# Binary: (re)installed only when the version or plugin list changes
+# ---------------------------------------------------------------------------
+- name: Read the installed Caddy build
+  ansible.builtin.slurp:
+    src: "{{ nexus_caddy_config_dir }}/build-info"
+  register: nexus_caddy_build_info
+  failed_when: false
+
+- name: Work out the wanted Caddy build
+  ansible.builtin.set_fact:
+    nexus_caddy_build_wanted: "{{ ([nexus_caddy_version, nexus_caddy_arch] + (nexus_caddy_plugins | sort)) | join(' ') }}"
+    nexus_caddy_build_current: "{{ (nexus_caddy_build_info.content | default('')) | b64decode | trim }}"
+
+- name: Stop the check-mode preview before the Caddy download
+  when:
+    - ansible_check_mode
+    - nexus_caddy_build_current != nexus_caddy_build_wanted
+  block:
+    - name: Report what would happen
+      ansible.builtin.debug:
+        msg: "Check mode: Caddy {{ nexus_caddy_build_wanted }} would be installed and configured."
+
+    - name: Skip the rest of the Caddy tasks
+      ansible.builtin.set_fact:
+        nexus_caddy_preview_only: true
+
+- name: Install and configure Caddy
+  when: not (nexus_caddy_preview_only | default(false))
+  block:
+    - name: Install Caddy {{ nexus_caddy_build_wanted }}
+      when: nexus_caddy_build_current != nexus_caddy_build_wanted
+      block:
+        - name: Create a download directory
+          ansible.builtin.tempfile:
+            state: directory
+            prefix: caddy_
+          register: nexus_caddy_tmp
+
+        - name: Download the official Caddy release
+          ansible.builtin.get_url:
+            url: "{{ nexus_caddy_release_url }}/caddy_{{ nexus_caddy_version }}_linux_{{ nexus_caddy_arch }}.tar.gz"
+            dest: "{{ nexus_caddy_tmp.path }}/caddy.tar.gz"
+            checksum: "sha512:{{ nexus_caddy_release_url }}/caddy_{{ nexus_caddy_version }}_checksums.txt"
+            mode: "0644"
+            timeout: 120
+          when: nexus_caddy_plugins | length == 0
+
+        - name: Unpack the official Caddy release
+          ansible.builtin.unarchive:
+            src: "{{ nexus_caddy_tmp.path }}/caddy.tar.gz"
+            dest: "{{ nexus_caddy_tmp.path }}"
+            remote_src: true
+            include: [caddy]
+          when: nexus_caddy_plugins | length == 0
+
+        # caddyserver.com compiles the binary on request; this can take a minute.
+        - name: Download a custom Caddy build with plugins
+          ansible.builtin.get_url:
+            url: "{{ nexus_caddy_build_url }}"
+            dest: "{{ nexus_caddy_tmp.path }}/caddy"
+            mode: "0755"
+            timeout: 600
+          when: nexus_caddy_plugins | length > 0
+
+        - name: Check the downloaded Caddy version
+          ansible.builtin.command: "{{ nexus_caddy_tmp.path }}/caddy version"
+          register: nexus_caddy_new_version
+          changed_when: false
+          failed_when: >-
+            nexus_caddy_new_version.rc != 0
+            or not nexus_caddy_new_version.stdout.startswith('v' ~ nexus_caddy_version ~ ' ')
+
+        - name: Check the downloaded Caddy contains the requested plugins
+          ansible.builtin.command: "{{ nexus_caddy_tmp.path }}/caddy list-modules --packages"
+          register: nexus_caddy_new_modules
+          changed_when: false
+          failed_when: >-
+            nexus_caddy_new_modules.rc != 0
+            or (nexus_caddy_plugins | reject('in', nexus_caddy_new_modules.stdout) | list | length > 0)
+          when: nexus_caddy_plugins | length > 0
+
+        - name: Install the Caddy binary
+          ansible.builtin.copy:
+            src: "{{ nexus_caddy_tmp.path }}/caddy"
+            dest: "{{ nexus_caddy_binary }}"
+            remote_src: true
+            owner: root
+            group: root
+            mode: "0755"
+          notify: Restart caddy
+
+        - name: Record the installed Caddy build
+          ansible.builtin.copy:
+            content: "{{ nexus_caddy_build_wanted }}\n"
+            dest: "{{ nexus_caddy_config_dir }}/build-info"
+            owner: root
+            group: root
+            mode: "0644"
+      always:
+        - name: Remove the download directory
+          ansible.builtin.file:
+            path: "{{ nexus_caddy_tmp.path }}"
+            state: absent
+          when: nexus_caddy_tmp.path is defined
+
+    # -------------------------------------------------------------------------
+    # Configuration
+    # -------------------------------------------------------------------------
+    - name: Write the Caddy environment file
+      ansible.builtin.copy:
+        content: |
+          # Managed by Ansible (nexus role) - local changes will be overwritten
+          {% for key, value in nexus_caddy_environment | dictsort %}
+          {{ key }}='{{ value }}'
+          {% endfor %}
+        dest: "{{ nexus_caddy_config_dir }}/caddy.env"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+      notify: Restart caddy
+
+    # caddy validate needs the same environment as the service (e.g. API tokens
+    # referenced as {env.X}) and a scratch HOME so it doesn't touch real storage.
+    - name: Create the helper directory
+      ansible.builtin.file:
+        path: /usr/local/libexec
+        state: directory
+        mode: "0755"
+
+    - name: Install the Caddyfile validation helper
+      ansible.builtin.copy:
+        content: |
+          #!/bin/sh
+          # Managed by Ansible (nexus role) - local changes will be overwritten
+          set -a
+          . {{ nexus_caddy_config_dir }}/caddy.env
+          set +a
+          HOME=$(mktemp -d) && trap 'rm -rf "$HOME"' EXIT
+          export HOME XDG_DATA_HOME="$HOME" XDG_CONFIG_HOME="$HOME"
+          exec {{ nexus_caddy_binary }} validate --adapter caddyfile --config "$1"
+        dest: /usr/local/libexec/nexus-caddy-validate
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Configure Caddy
+      ansible.builtin.template:
+        src: Caddyfile.j2
+        dest: "{{ nexus_caddy_config_dir }}/Caddyfile"
+        owner: root
+        group: "{{ nexus_caddy_group }}"
+        mode: "0640"
+        validate: /usr/local/libexec/nexus-caddy-validate %s
+      notify: Reload caddy
+
+    - name: Install the Caddy systemd unit
+      ansible.builtin.template:
+        src: caddy.service.j2
+        dest: /etc/systemd/system/caddy.service
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart caddy
+
+    - name: Enable and start Caddy
+      ansible.builtin.systemd_service:
+        name: caddy
+        enabled: true
+        state: started
+        daemon_reload: true

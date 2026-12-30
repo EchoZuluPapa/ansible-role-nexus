@@ -1,0 +1,46 @@
+# {{ ansible_managed }}
+{
+	http_port {{ nexus_caddy_http_port }}
+	https_port {{ nexus_caddy_https_port }}
+	# Local only; needed for zero-downtime "caddy reload".
+	admin localhost:2019
+}
+
+(nexus_tls) {
+	tls {
+		issuer acme {
+			dir {{ nexus_caddy_acme_directory }}
+{% if nexus_caddy_acme_email %}
+			email {{ nexus_caddy_acme_email }}
+{% endif %}
+{% if nexus_caddy_acme_trusted_roots | length > 0 %}
+			trusted_roots {{ nexus_caddy_acme_trusted_roots | join(' ') }}
+{% endif %}
+{% if nexus_caddy_acme_dns %}
+			dns {{ nexus_caddy_acme_dns }}
+{% endif %}
+{% if nexus_caddy_acme_resolvers | length > 0 %}
+			resolvers {{ nexus_caddy_acme_resolvers | join(' ') }}
+{% endif %}
+{% if nexus_caddy_acme_eab %}
+			eab {{ nexus_caddy_acme_eab.key_id }} {{ nexus_caddy_acme_eab.mac_key }}
+{% endif %}
+		}
+	}
+}
+
+{{ nexus_caddy_hostnames | join(', ') }} {
+	import nexus_tls
+	# Caddy sets X-Forwarded-Proto/Host, so Nexus generates https:// links.
+	reverse_proxy {{ nexus_application_host }}:{{ nexus_application_port }}
+{% if nexus_caddy_site_extra_config %}
+{{ nexus_caddy_site_extra_config }}
+{% endif %}
+}
+{% for site in nexus_caddy_extra_sites %}
+
+{{ site.hostname }} {
+	import nexus_tls
+	reverse_proxy {{ site.upstream }}
+}
+{% endfor %}

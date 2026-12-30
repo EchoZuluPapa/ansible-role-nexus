@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT
+---
+# Turning nexus_caddy_enabled off stops a Caddy this role installed, but keeps
+# its files and certificates so it can be turned back on without re-issuing.
+- name: Check for a Caddy installed by this role
+  ansible.builtin.stat:
+    path: "{{ nexus_caddy_config_dir }}/build-info"
+  register: nexus_caddy_installed
+
+- name: Stop and disable Caddy
+  ansible.builtin.systemd_service:
+    name: caddy
+    state: stopped
+    enabled: false
+  when: nexus_caddy_installed.stat.exists

@@ -43,7 +43,8 @@ nexus_limit_nofile: 65536
 # ---------------------------------------------------------------------------
 # Application ($data-dir/etc/nexus.properties)
 # ---------------------------------------------------------------------------
-nexus_application_host: 0.0.0.0
+# Behind Caddy, Nexus only listens on loopback.
+nexus_application_host: "{{ '127.0.0.1' if nexus_caddy_enabled | bool else '0.0.0.0' }}"
 nexus_application_port: 8081
 nexus_context_path: /
 # Any additional nexus.properties entries, e.g. external PostgreSQL:
@@ -52,8 +53,78 @@ nexus_context_path: /
 #   nexus.datastore.nexus.password: "{{ vault_nexus_db_password }}"
 nexus_properties: {}
 
-# Open the HTTP port in firewalld (only if firewalld is installed)
+# Open the listening ports in firewalld (only if firewalld is installed):
+# 80/443 with Caddy, otherwise nexus_application_port.
 nexus_configure_firewalld: false
+
+# ---------------------------------------------------------------------------
+# Trusted root CAs (independent of Caddy)
+# ---------------------------------------------------------------------------
+# PEM files on the controller to add to the host's trust store. Caddy and other
+# system tools trust them automatically; with nexus_ca_trust_jvm the Nexus JVM
+# does too (for proxying upstreams signed by a private CA). Files removed from
+# this list are not removed from the host.
+nexus_ca_trust_files: []
+nexus_ca_trust_jvm: "{{ nexus_ca_trust_files | length > 0 }}"
+nexus_ca_trust_anchor_dir: /etc/pki/ca-trust/source/anchors
+nexus_ca_trust_update_command: update-ca-trust extract
+nexus_ca_trust_java_store: /etc/pki/ca-trust/extracted/java/cacerts
+
+# ---------------------------------------------------------------------------
+# Caddy reverse proxy with automatic HTTPS (ACME)
+# ---------------------------------------------------------------------------
+nexus_caddy_enabled: false
+nexus_caddy_version: "2.11.9"
+# Plugins (e.g. DNS providers for DNS-01). Non-empty = custom build from
+# nexus_caddy_build_url; empty = official release from GitHub (checksum verified).
+nexus_caddy_plugins: [] # e.g. [github.com/caddy-dns/cloudflare]
+nexus_caddy_arch: "{{ 'arm64' if ansible_facts['architecture'] == 'aarch64' else 'amd64' }}"
+nexus_caddy_release_url: "https://github.com/caddyserver/caddy/releases/download/v{{ nexus_caddy_version }}"
+nexus_caddy_build_url: >-
+  https://caddyserver.com/api/download?os=linux&arch={{ nexus_caddy_arch }}&version=v{{ nexus_caddy_version
+  }}{% for p in nexus_caddy_plugins | sort %}&p={{ p | urlencode }}{% endfor %}
+nexus_caddy_binary: /usr/local/bin/caddy
+nexus_caddy_config_dir: /etc/caddy
+nexus_caddy_data_dir: /var/lib/caddy # ACME account + certificates; keep it
+nexus_caddy_user: caddy
+nexus_caddy_group: caddy
+
+# Site names; the certificate covers all of them.
+nexus_caddy_hostnames:
+  - "{{ ansible_facts['fqdn'] }}"
+nexus_caddy_http_port: 80
+nexus_caddy_https_port: 443
+
+# ACME issuer. Defaults to Let's Encrypt production; point at any ACME CA
+# (Let's Encrypt staging, step-ca, ZeroSSL, ...).
+nexus_caddy_acme_directory: https://acme-v02.api.letsencrypt.org/directory
+nexus_caddy_acme_email: null
+# Extra roots trusted only for talking to the ACME server. Usually unneeded:
+# roots in nexus_ca_trust_files are trusted system-wide. Paths on the host.
+nexus_caddy_acme_trusted_roots: []
+# DNS-01 provider config, i.e. the arguments of Caddy's "dns" directive.
+# null = HTTP-01/TLS-ALPN-01 (the CA must reach this host on 80/443).
+nexus_caddy_acme_dns: null # e.g. "cloudflare {env.CLOUDFLARE_API_TOKEN}"
+# Resolvers for DNS-01 propagation checks; set public ones behind split DNS.
+nexus_caddy_acme_resolvers: [] # e.g. [1.1.1.1, 1.0.0.1]
+nexus_caddy_acme_eab: null # {key_id: ..., mac_key: ...} for CAs that require EAB
+
+# Environment for Caddy (e.g. DNS API tokens), written to a root-only file.
+# Values must not contain single quotes or newlines.
+nexus_caddy_environment: {}
+
+# Extra raw Caddyfile lines inside the Nexus site block.
+nexus_caddy_site_extra_config: ""
+# Additional sites, e.g. a Docker connector:
+#   - hostname: docker.example.com
+#     upstream: 127.0.0.1:8082
+nexus_caddy_extra_sites: []
+
+# After (re)starts, wait until https://<first hostname>/ serves Nexus.
+nexus_caddy_verify: true
+nexus_caddy_verify_tls: true # false for staging/test CAs
+nexus_caddy_verify_retries: 36
+nexus_caddy_verify_delay: 5
 
 # ---------------------------------------------------------------------------
 # Service

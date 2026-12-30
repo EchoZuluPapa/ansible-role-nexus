@@ -1,0 +1,12 @@
+---
+# Caddy + ACME against Pebble (Let's Encrypt's test CA), see README "Testing".
+nexus_caddy_enabled: true
+nexus_caddy_hostnames: [nexus.example.test]
+nexus_caddy_acme_directory: https://pebble:14000/dir
+nexus_caddy_acme_email: admin@example.test
+# Pebble's API certificate is signed by this root; trusting it system-wide also
+# exercises nexus_ca_trust_files / nexus_ca_trust_jvm.
+nexus_ca_trust_files: ["{{ playbook_dir }}/pebble.minica.pem"]
+# Pebble's issuing root is regenerated on every start; tests/verify-caddy.yml
+# fetches it and checks the served certificate strictly.
+nexus_caddy_verify_tls: false
