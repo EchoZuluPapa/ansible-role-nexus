@@ -160,3 +160,18 @@
       loop_control:
         loop_var: nexus_repo
         label: "{{ nexus_repo.name }}"
+
+    # --- Scheduled tasks -------------------------------------------------------
+    - name: Get scheduled tasks
+      ansible.builtin.uri:
+        url: "{{ nexus_api_url }}/service/rest/v1/tasks"
+      check_mode: false
+      register: nexus_tasks_current
+      when: nexus_tasks | length > 0
+
+    - name: Manage scheduled tasks
+      ansible.builtin.include_tasks: task.yml
+      loop: "{{ nexus_tasks }}"
+      loop_control:
+        loop_var: nexus_task
+        label: "{{ nexus_task.name }}"

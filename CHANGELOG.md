@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0
+
+- `nexus_tasks`: manage scheduled tasks by name (type, cron schedule, properties, enabled, state) through the tasks
+  API, e.g. `repository.purge-unused` plus `blobstore.compact` to keep proxy caches from growing without limit
+  (cleanup policies have no REST API in Community Edition).
+
 ## 1.1.1
 
 - Restart (not reload) Caddy when the ACME issuer settings change, so switching CA (e.g. Let's Encrypt staging

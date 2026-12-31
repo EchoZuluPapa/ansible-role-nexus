@@ -1,0 +1,9 @@
+---
+# Same tasks: one rescheduled and retuned, one removed.
+nexus_tasks:
+  - name: "Cache: delete unused components (pypi-proxy)"
+    type: repository.purge-unused
+    cron: "0 30 2 * * ?"
+    properties: {repositoryName: pypi-proxy, lastUsed: 14}
+  - name: "Cache: compact the pypi blob store"
+    state: absent

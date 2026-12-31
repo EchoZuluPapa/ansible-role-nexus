@@ -20,7 +20,7 @@ roles:
   - name: nexus
     src: https://github.com/EchoZuluPapa/ansible-role-nexus.git
     scm: git
-    version: v1.1.0
+    version: v1.2.0
 ```
 
 ```sh
@@ -70,6 +70,7 @@ See [`defaults/main.yml`](defaults/main.yml) for the full list.
 | `nexus_security_realms` | `[NexusAuthenticatingRealm]` | Ordered list (`DockerToken`, `NpmToken`, `LdapRealm`, …) |
 | `nexus_blobstores` | `[]` | API body plus `type` (`file`/`s3`) and `state` |
 | `nexus_repositories` | `[]` | API body plus `format`, `type` (`hosted`/`proxy`/`group`) and `state` |
+| `nexus_tasks` | `[]` | Scheduled tasks by name: `type`, `cron`, `properties`, `enabled`, `state` (see below) |
 
 ### Blob stores and repositories
 
@@ -112,6 +113,29 @@ Limitations:
   so items that set them are updated on every run.
 * Changing a repository's `format` or `type` means deleting it and creating it again; the API can't do it in place.
 * When you delete a blob store, delete the repositories using it first (in a separate run, or list them earlier).
+
+### Scheduled tasks
+
+`nexus_tasks` manages tasks (Admin → System → Tasks) through `/service/rest/v1/tasks`. Each task is identified by
+its **name**; `type` is the task type id (`GET /service/rest/v1/tasks/templates` lists them), `cron` a Quartz
+expression (seconds first), and `properties` the task's settings as in its template. Only `enabled`, `cron` and the
+listed properties are compared, so reruns are `changed=0`. A task's type can't change in place: set `state: absent`,
+then add it again.
+
+Cleanup policies have no REST API in Community Edition, so caches are kept in check with tasks instead. Example,
+dropping Docker images nobody pulled for 30 days and then freeing the disk space:
+
+```yaml
+nexus_tasks:
+  - name: "Docker cache: delete images unused for 30 days (docker-hub)"
+    type: repository.purge-unused
+    cron: "0 0 3 * * ?"
+    properties: {repositoryName: docker-hub, lastUsed: 30}
+  - name: "Docker cache: compact the docker blob store"
+    type: blobstore.compact
+    cron: "0 0 4 * * ?"
+    properties: {blobstoreName: docker}
+```
 
 ## Reverse proxy & TLS
 

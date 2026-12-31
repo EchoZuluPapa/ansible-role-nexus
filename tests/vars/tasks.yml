@@ -1,0 +1,11 @@
+---
+# Scheduled tasks: purge a proxy's unused components, compact its blob store.
+nexus_tasks:
+  - name: "Cache: delete unused components (pypi-proxy)"
+    type: repository.purge-unused
+    cron: "0 0 3 * * ?"
+    properties: {repositoryName: pypi-proxy, lastUsed: 30}
+  - name: "Cache: compact the pypi blob store"
+    type: blobstore.compact
+    cron: "0 0 4 * * ?"
+    properties: {blobstoreName: pypi}
