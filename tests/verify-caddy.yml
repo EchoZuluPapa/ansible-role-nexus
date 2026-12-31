@@ -1,0 +1,65 @@
+---
+# Checks after test.yml ran with -e @tests/vars/caddy-pebble.yml
+- name: Verify the Caddy reverse proxy
+  hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    host: nexus.example.test
+  tasks:
+    - name: Install test tools
+      ansible.builtin.package:
+        name: iproute
+        state: present
+
+    - name: Fetch Pebble's current issuing root
+      ansible.builtin.get_url:
+        url: https://pebble:15000/roots/0
+        dest: /tmp/pebble-issuer.pem
+        mode: "0644"
+        force: true
+
+    - name: HTTPS with a certificate chaining to Pebble's root # noqa: command-instead-of-module
+      ansible.builtin.command: >-
+        curl -sS -o /dev/null -w '%{http_code}' --cacert /tmp/pebble-issuer.pem
+        --resolve {{ host }}:443:127.0.0.1 https://{{ host }}/service/rest/v1/status
+      register: strict
+      changed_when: false
+      failed_when: strict.stdout != '200'
+
+    - name: HTTP redirects to HTTPS # noqa: command-instead-of-module
+      ansible.builtin.command: >-
+        curl -sS -o /dev/null -w '%{http_code} %{redirect_url}'
+        --resolve {{ host }}:80:127.0.0.1 http://{{ host }}/
+      register: redirect
+      changed_when: false
+      failed_when: redirect.stdout is not match('30[178] https://' ~ host ~ '/')
+
+    - name: Nexus listens on loopback only
+      ansible.builtin.shell: set -o pipefail; ss -Hltn sport = :8081 | awk '{print $4}'
+      register: listen
+      changed_when: false
+      # e.g. 127.0.0.1:8081 or [::ffff:127.0.0.1]:8081, never 0.0.0.0/*/[::]
+      failed_when: >-
+        listen.stdout_lines | length == 0
+        or listen.stdout_lines | reject('match', '^(\\[::ffff:)?127\\.0\\.0\\.1\\]?:8081$') | list | length > 0
+
+    - name: Nexus generates https:// links behind the proxy # noqa: command-instead-of-module
+      ansible.builtin.command: >-
+        curl -sS -u admin:ChangeMe-Test-123 --cacert /tmp/pebble-issuer.pem
+        --resolve {{ host }}:443:127.0.0.1 https://{{ host }}/service/rest/v1/repositories
+      register: repos
+      changed_when: false
+      failed_when: (repos.stdout | from_json | map(attribute='url') | reject('match', 'https://' ~ host ~ '/') | list | length) > 0
+
+    - name: Pebble's root is in the system and JVM trust stores
+      ansible.builtin.shell: |
+        set -o pipefail
+        trust list --filter=ca-anchors | grep -q 'minica root ca'
+        grep -q '^-Djavax.net.ssl.trustStore=/etc/pki/ca-trust/extracted/java/cacerts' /opt/sonatype/nexus/bin/nexus.vmoptions
+        ps -o args= -C java | grep -q 'javax.net.ssl.trustStore=/etc/pki/ca-trust/extracted/java/cacerts'
+      changed_when: false
+
+    - name: Summary
+      ansible.builtin.debug:
+        msg: "strict HTTPS {{ strict.stdout }}, redirect '{{ redirect.stdout }}', {{ repos.stdout | from_json | length }} repos with https URLs"

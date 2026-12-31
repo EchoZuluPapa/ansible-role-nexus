@@ -18,6 +18,10 @@
     - { regexp: '^-Dkaraf\.data=', line: "-Dkaraf.data={{ nexus_data_dir }}" }
     - { regexp: '^-Dkaraf\.log=', line: "-Dkaraf.log={{ nexus_data_dir }}/log" }
     - { regexp: '^-Djava\.io\.tmpdir=', line: "-Djava.io.tmpdir={{ nexus_data_dir }}/tmp" }
+    # Use the OS trust store (incl. nexus_ca_trust_files) instead of the bundled JDK's.
+    - regexp: '^-Djavax\.net\.ssl\.trustStore='
+      line: "-Djavax.net.ssl.trustStore={{ nexus_ca_trust_java_store }}"
+      state: "{{ 'present' if nexus_ca_trust_jvm | bool else 'absent' }}"
   loop_control:
     label: "{{ item.line }}"
   notify: Restart nexus
@@ -53,12 +57,19 @@
   register: nexus_firewalld_bin
   when: nexus_configure_firewalld | bool
 
-- name: Open the Nexus port in firewalld
+- name: Configure firewalld ports
   ansible.posix.firewalld:
-    port: "{{ nexus_application_port }}/tcp"
+    port: "{{ item.port }}/tcp"
     permanent: true
     immediate: true
-    state: enabled
+    state: "{{ item.state }}"
+  # Behind Caddy the Nexus port is closed; 80/443 are left alone when Caddy is off.
+  loop: >-
+    {{ [{'port': nexus_application_port, 'state': 'disabled' if nexus_caddy_enabled | bool else 'enabled'}]
+       + ([{'port': nexus_caddy_http_port, 'state': 'enabled'}, {'port': nexus_caddy_https_port, 'state': 'enabled'}]
+          if nexus_caddy_enabled | bool else []) }}
+  loop_control:
+    label: "{{ item.port }}/tcp {{ item.state }}"
   when:
     - nexus_configure_firewalld | bool
     - nexus_firewalld_bin.stat.exists

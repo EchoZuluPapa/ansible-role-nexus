@@ -1,0 +1,12 @@
+---
+# Custom Caddy build with a DNS provider plugin (DNS-01). The token is fake, so
+# no certificate is issued: this checks the build, environment file and config.
+nexus_caddy_enabled: true
+nexus_caddy_hostnames: [nexus.example.test]
+nexus_caddy_plugins: [github.com/caddy-dns/cloudflare]
+nexus_caddy_acme_directory: https://acme-staging-v02.api.letsencrypt.org/directory
+nexus_caddy_acme_dns: "cloudflare {env.CLOUDFLARE_API_TOKEN}"
+nexus_caddy_acme_resolvers: [1.1.1.1, 1.0.0.1]
+nexus_caddy_environment:
+  CLOUDFLARE_API_TOKEN: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # fake, token-shaped
+nexus_caddy_verify: false

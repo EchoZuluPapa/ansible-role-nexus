@@ -1,0 +1,27 @@
+# {{ ansible_managed }}
+# Based on https://github.com/caddyserver/dist/blob/master/init/caddy.service
+[Unit]
+Description=Caddy reverse proxy for Nexus Repository
+Documentation=https://caddyserver.com/docs/
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=notify
+User={{ nexus_caddy_user }}
+Group={{ nexus_caddy_group }}
+Environment=HOME={{ nexus_caddy_data_dir }}
+EnvironmentFile={{ nexus_caddy_config_dir }}/caddy.env
+# No --environ: it would log secrets from caddy.env.
+ExecStart={{ nexus_caddy_binary }} run --config {{ nexus_caddy_config_dir }}/Caddyfile --adapter caddyfile
+ExecReload={{ nexus_caddy_binary }} reload --config {{ nexus_caddy_config_dir }}/Caddyfile --adapter caddyfile --force
+TimeoutStopSec=5s
+LimitNOFILE=1048576
+PrivateTmp=true
+ProtectSystem=full
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

@@ -4,13 +4,40 @@
   ansible.builtin.import_tasks: install.yml
   tags: [nexus, nexus_install]
 
+- name: Install trusted root CAs
+  ansible.builtin.include_tasks:
+    file: ca_trust.yml
+    apply:
+      tags: [nexus, nexus_ca_trust]
+  when: nexus_ca_trust_files | length > 0
+  tags: [nexus, nexus_ca_trust]
+
 - name: Configure Nexus
   ansible.builtin.import_tasks: configure.yml
   tags: [nexus, nexus_configure]
 
+- name: Install and configure the Caddy reverse proxy
+  ansible.builtin.include_tasks:
+    file: "{{ 'caddy.yml' if nexus_caddy_enabled | bool else 'caddy_disable.yml' }}"
+    apply:
+      tags: [nexus, nexus_caddy]
+  tags: [nexus, nexus_caddy]
+
 - name: Manage the Nexus service
   ansible.builtin.import_tasks: service.yml
   tags: [nexus, nexus_service]
+
+- name: Check Nexus is served over HTTPS
+  ansible.builtin.include_tasks:
+    file: caddy_verify.yml
+    apply:
+      tags: [nexus, nexus_caddy]
+  when:
+    - nexus_caddy_enabled | bool
+    - nexus_caddy_verify | bool
+    - nexus_service_state == 'started'
+    - not ansible_check_mode
+  tags: [nexus, nexus_caddy]
 
 - name: Manage Nexus through the REST API
   ansible.builtin.include_tasks:
