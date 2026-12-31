@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: MIT
+# Manage one scheduled task (loop_var: nexus_task). Inherits auth defaults from api.yml.
+---
+- name: "Task | Work out the desired state - {{ nexus_task.name }}"
+  ansible.builtin.set_fact:
+    nexus_task_state: "{{ nexus_task.state | default('present') }}"
+    nexus_task_matches: "{{ nexus_tasks_current.json['items'] | selectattr('name', 'eq', nexus_task.name) | list }}"
+    nexus_task_body:
+      name: "{{ nexus_task.name }}"
+      enabled: "{{ nexus_task.enabled | default(true) | bool }}"
+      notificationCondition: "{{ nexus_task.notification_condition | default('FAILURE') }}"
+      frequency:
+        schedule: cron
+        cronExpression: "{{ nexus_task.cron | default('') }}"
+      # The API takes every property as a string.
+      properties: "{{ dict((nexus_task.properties | default({})).keys() | zip((nexus_task.properties | default({})).values() | map('string'))) }}"
+
+- name: "Task | Check the definition - {{ nexus_task.name }}"
+  ansible.builtin.assert:
+    that:
+      - nexus_task_matches | length <= 1
+      - nexus_task_state == 'absent' or (nexus_task.type is defined and nexus_task.cron is defined)
+      - nexus_task_state == 'absent' or nexus_task_matches | length == 0 or nexus_task_matches[0].type == nexus_task.type
+    fail_msg: >-
+      Task "{{ nexus_task.name }}": names must be unique in Nexus, present tasks
+      need "type" and "cron", and an existing task's type can't change (remove it
+      with state: absent first).
+    quiet: true
+
+- name: "Task | Delete - {{ nexus_task.name }}"
+  ansible.builtin.uri:
+    url: "{{ nexus_api_url }}/service/rest/v1/tasks/{{ nexus_task_matches[0].id }}"
+    method: DELETE
+    status_code: 204
+  changed_when: true
+  when:
+    - nexus_task_state == 'absent'
+    - nexus_task_matches | length == 1
+
+- name: "Task | Create - {{ nexus_task.name }}"
+  ansible.builtin.uri:
+    url: "{{ nexus_api_url }}/service/rest/v1/tasks"
+    method: POST
+    body: "{{ nexus_task_body | combine({'type': nexus_task.type}) }}"
+    status_code: 201
+  changed_when: true
+  when:
+    - nexus_task_state == 'present'
+    - nexus_task_matches | length == 0
+
+- name: "Task | Update - {{ nexus_task.name }}"
+  when:
+    - nexus_task_state == 'present'
+    - nexus_task_matches | length == 1
+  block:
+    - name: "Task | Get current settings - {{ nexus_task.name }}"
+      ansible.builtin.uri:
+        url: "{{ nexus_api_url }}/service/rest/v1/tasks/{{ nexus_task_matches[0].id }}"
+      check_mode: false
+      register: nexus_task_current
+
+    # Only the settings this role manages are compared; Nexus adds its own
+    # properties (and reports cron schedules as "advanced").
+    - name: "Task | Apply settings - {{ nexus_task.name }}"
+      ansible.builtin.uri:
+        url: "{{ nexus_api_url }}/service/rest/v1/tasks/{{ nexus_task_matches[0].id }}"
+        method: PUT
+        body: "{{ nexus_task_body }}"
+        status_code: [200, 204]
+      changed_when: true
+      when: >-
+        nexus_task_current.json.enabled != nexus_task_body.enabled
+        or nexus_task_current.json.notificationCondition != nexus_task_body.notificationCondition
+        or nexus_task_current.json.cronExpression | default('') != nexus_task_body.frequency.cronExpression
+        or (nexus_task_current.json.properties | default({})) != ((nexus_task_current.json.properties | default({})) | combine(nexus_task_body.properties))

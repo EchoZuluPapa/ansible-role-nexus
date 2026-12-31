@@ -179,3 +179,22 @@ nexus_blobstores: []
 #   - name: maven-central
 #     state: absent
 nexus_repositories: []
+
+# Scheduled tasks (Admin > System > Tasks), identified by name. Each item:
+#   name:       unique task name (the key; duplicates in Nexus are an error)
+#   type:       task type id, e.g. repository.purge-unused, blobstore.compact,
+#               repository.docker.gc (list: GET /service/rest/v1/tasks/templates)
+#   cron:       Quartz cron expression (sec min hour day-of-month month day-of-week)
+#   properties: task settings, as in the task template (values become strings)
+#   enabled:    default true
+#   state:      present (default) or absent
+# Example: drop cached images not pulled for 30 days, then free the space.
+#   - name: "Docker cache: delete images unused for 30 days (docker-hub)"
+#     type: repository.purge-unused
+#     cron: "0 0 3 * * ?"
+#     properties: {repositoryName: docker-hub, lastUsed: 30}
+#   - name: "Docker cache: compact the docker blob store"
+#     type: blobstore.compact
+#     cron: "0 0 4 * * ?"
+#     properties: {blobstoreName: docker}
+nexus_tasks: []
