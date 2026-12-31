@@ -185,6 +185,23 @@
         group: root
         mode: "0700"
 
+    # A reload keeps certificates already in memory, so after switching CA
+    # (e.g. staging -> production) Caddy would keep serving the old one until
+    # renewal. Restart instead when the issuer settings change.
+    - name: Record the ACME issuer settings
+      ansible.builtin.copy:
+        content: >-
+          {{ {'directory': nexus_caddy_acme_directory,
+              'email': nexus_caddy_acme_email,
+              'dns': nexus_caddy_acme_dns,
+              'trusted_roots': nexus_caddy_acme_trusted_roots,
+              'eab_key_id': (nexus_caddy_acme_eab or {}).get('key_id')} | to_nice_json }}
+        dest: "{{ nexus_caddy_config_dir }}/issuer.json"
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart caddy
+
     - name: Configure Caddy
       ansible.builtin.template:
         src: Caddyfile.j2

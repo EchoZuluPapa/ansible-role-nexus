@@ -219,13 +219,19 @@ podman cp pebble:/test/certs/pebble.minica.pem tests/pebble.minica.pem
 ansible-playbook -i tests/inventory tests/test.yml -e @tests/vars/caddy-pebble.yml
 ansible-playbook -i tests/inventory tests/verify-caddy.yml
 
+# Switching CA must replace the certificate at once (restart, not reload)
+tests/start-pebble2.sh
+ansible-playbook -i tests/inventory tests/test.yml -e @tests/vars/caddy-pebble.yml \
+  -e nexus_caddy_acme_directory=https://pebble2:14000/dir
+ansible-playbook -i tests/inventory tests/verify-caddy.yml -e pebble_host=pebble2
+
 # Custom build with a DNS plugin (fake token: checks build, secrets handling and config only)
 ansible-playbook -i tests/inventory tests/test.yml -e @tests/vars/caddy-dns.yml
 
 # Caddy off again: stopped, Nexus back on 0.0.0.0
 ansible-playbook -i tests/inventory tests/test.yml
 
-podman rm -f nexus-test pebble && podman network rm nxnet
+podman rm -f nexus-test pebble pebble2 && podman network rm nxnet
 ```
 
 ## License
