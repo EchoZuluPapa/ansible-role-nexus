@@ -6,6 +6,8 @@
   gather_facts: false
   vars:
     host: nexus.example.test
+    # Which Pebble instance should have issued the served certificate
+    pebble_host: pebble
   tasks:
     - name: Install test tools
       ansible.builtin.package:
@@ -14,7 +16,7 @@
 
     - name: Fetch Pebble's current issuing root
       ansible.builtin.get_url:
-        url: https://pebble:15000/roots/0
+        url: "https://{{ pebble_host }}:15000/roots/0"
         dest: /tmp/pebble-issuer.pem
         mode: "0644"
         force: true

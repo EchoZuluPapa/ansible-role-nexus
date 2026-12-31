@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1
+
+- Restart (not reload) Caddy when the ACME issuer settings change, so switching CA (e.g. Let's Encrypt staging
+  to production) replaces the certificate immediately instead of at renewal.
+
 ## 1.1.0
 
 - Optional Caddy reverse proxy (`nexus_caddy_enabled`) with automatic HTTPS from any ACME CA: Let's Encrypt
