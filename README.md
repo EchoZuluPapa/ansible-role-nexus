@@ -159,6 +159,7 @@ There is one ACME code path; everything specific to your CA is a variable:
 | `nexus_caddy_acme_eab` | `null` | `{key_id, mac_key}` for CAs that require External Account Binding |
 | `nexus_caddy_acme_trusted_roots` | `[]` | Roots trusted only for the ACME API (host paths); usually unneeded, see below |
 | `nexus_caddy_environment` | `{}` | Secrets for the Caddyfile, e.g. DNS API tokens (root-only file, never logged) |
+| `nexus_caddy_admin_address` | `unix//run/caddy/admin.sock\|0600` | Caddy admin API; `localhost:2019` for TCP (any local user can reach it) |
 | `nexus_caddy_extra_sites` | `[]` | `{hostname, upstream}`, e.g. a Docker connector port |
 | `nexus_caddy_site_extra_config` | `""` | Raw Caddyfile lines in the Nexus site |
 | `nexus_caddy_verify` / `_verify_tls` | `true` / `true` | Wait for HTTPS after changes; disable TLS verification for staging CAs |
@@ -166,7 +167,9 @@ There is one ACME code path; everything specific to your CA is a variable:
 | `nexus_ca_trust_jvm` | `true` if roots are given | Nexus JVM uses the system trust store (for upstreams signed by a private CA) |
 
 Every Caddyfile change is checked with `caddy validate` (using the real environment) before it is installed, and
-applied with a zero-downtime reload.
+applied with a zero-downtime reload through Caddy's admin API. The admin API has no authentication and can change
+the running config (and so expose `nexus_caddy_environment`), so by default it is a Unix socket only root and the
+Caddy user can use.
 
 ### Let's Encrypt with DNS-01
 

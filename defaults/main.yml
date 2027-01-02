@@ -95,6 +95,13 @@ nexus_caddy_hostnames:
 nexus_caddy_http_port: 80
 nexus_caddy_https_port: 443
 
+# Caddy's admin API (used by "caddy reload"). It is unauthenticated and can
+# change the running config, so by default it is a Unix socket only root and
+# the Caddy user can use; otherwise any local user could reconfigure Caddy or
+# read the secrets in nexus_caddy_environment. "localhost:2019" restores the
+# TCP endpoint (reachable by every local user).
+nexus_caddy_admin_address: "unix//run/caddy/admin.sock|0600"
+
 # ACME issuer. Defaults to Let's Encrypt production; point at any ACME CA
 # (Let's Encrypt staging, step-ca, ZeroSSL, ...).
 nexus_caddy_acme_directory: https://acme-v02.api.letsencrypt.org/directory
