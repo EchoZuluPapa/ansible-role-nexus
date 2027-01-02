@@ -1,0 +1,2 @@
+# Python packages for the tests (tests/run.sh, CI).
+ansible-core==2.22.1
