@@ -3,6 +3,20 @@
   "extends": [
     "github>EchoZuluPapa/renovate-config#v1.3.0"
   ],
+  "description": [
+    "ignorePaths: Renovate's default list (:ignoreModulesAndTests) without **/tests/**, so tests/requirements.txt (ansible-core) is updated too"
+  ],
+  "ignorePaths": [
+    "**/node_modules/**",
+    "**/bower_components/**",
+    "**/vendor/**",
+    "**/examples/**",
+    "**/__tests__/**",
+    "**/test/**",
+    "**/__fixtures__/**",
+    "**/.mise/locks/**",
+    "**/.config/mise/locks/**"
+  ],
   "customManagers": [
     {
       "customType": "regex",
@@ -35,15 +49,25 @@
   ],
   "packageRules": [
     {
-      "description": "Nexus upgrades migrate the database: one PR per release, never automerged",
+      "description": "Nexus upgrades migrate the database: one PR per release, never automerged; labelled minor (role change, see version-label)",
       "matchDepNames": [
         "sonatype/nexus-public"
       ],
       "automerge": false,
       "labels": [
-        "nexus-upgrade"
+        "nexus-upgrade",
+        "minor"
       ],
       "commitMessageTopic": "Nexus Repository"
+    },
+    {
+      "description": "Caddy updates change the role defaults: label patch for version-label and the Release workflow",
+      "matchDepNames": [
+        "caddyserver/caddy"
+      ],
+      "addLabels": [
+        "patch"
+      ]
     }
   ]
 }

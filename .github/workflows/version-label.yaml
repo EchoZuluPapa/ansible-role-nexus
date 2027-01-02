@@ -1,0 +1,61 @@
+---
+# Required check for PRs into main (ruleset "Main"). It runs on every PR and
+# decides inside the job whether anything is needed, so it never sits pending.
+# When the PR changes the role (defaults/, files/, handlers/, meta/, tasks/,
+# templates/, vars/), it must have:
+#   - exactly one of the labels major, minor, patch (the version bump), and
+#   - a description, which becomes the GitHub Release notes.
+# Docs, tests and CI changes need neither.
+name: Version label
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: version-label-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  version-label:
+    name: version-label
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check whether the PR changes the role
+        id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          files=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR}/files" --jq '.[].filename')
+          if grep -qE '^(defaults|files|handlers|meta|tasks|templates|vars)/' <<<"$files"; then
+            echo "role=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "role=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::The role is unchanged: no version label or description needed."
+          fi
+
+      - name: Require exactly one version label and a description
+        if: steps.changes.outputs.role == 'true'
+        env:
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          versions=$(jq -r '[.[] | select(. == "major" or . == "minor" or . == "patch")] | join(" ")' <<<"$LABELS")
+          count=$(wc -w <<<"$versions")
+          fail=0
+          if [ "$count" -ne 1 ]; then
+            echo "::error::The role changed: add exactly one of the labels major, minor or patch (found: ${versions:-none})."
+            fail=1
+          fi
+          if [ -z "$(tr -d '[:space:]' <<<"${BODY:-}")" ]; then
+            echo "::error::The role changed: write a PR description. It becomes the release notes."
+            fail=1
+          fi
+          [ "$fail" -eq 0 ] && echo "Version bump: $versions"
+          exit "$fail"

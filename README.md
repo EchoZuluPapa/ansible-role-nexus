@@ -222,10 +222,15 @@ repository/realm changes: `ansible-playbook site.yml --tags nexus_api`.
 
 ## Testing
 
-CI runs `ansible-lint` (production profile) on every push and pull request.
+CI runs `ansible-lint` (production profile) and the container tests (`tests/run.sh`, scenarios `nexus` and
+`caddy`) on every push and pull request; all are required checks.
 
-`tests/` runs the role in a local Rocky 9 systemd container (allow ~1.5 GB RAM and a 450 MB download).
-Run it twice; the second run should report `changed=0`.
+`tests/run.sh [nexus|caddy]` runs the role in a local Rocky 9 systemd container (allow ~1.5 GB RAM and a 450 MB
+download), with [Pebble](https://github.com/letsencrypt/pebble) as the ACME CA for the Caddy scenario, and checks
+that second runs change nothing. Needs podman, `pip install -r tests/requirements.txt` and
+`ansible-galaxy collection install -r tests/requirements.yml`. `KEEP=1` leaves the containers running.
+
+The steps it runs, by hand:
 
 ```sh
 podman network create nxnet
@@ -260,6 +265,14 @@ ansible-playbook -i tests/inventory tests/test.yml
 
 podman rm -f nexus-test pebble pebble2 && podman network rm nxnet
 ```
+
+## Releases
+
+Releases are tagged `vX.Y.Z` and published under [Releases](../../releases). A pull request that changes the role
+(`defaults/`, `files/`, `handlers/`, `meta/`, `tasks/`, `templates/`, `vars/`) needs exactly one of the labels `major`,
+`minor` or `patch` and a description; when it merges, the version is bumped accordingly, the merge commit is tagged
+and a GitHub Release is published with the description as notes. Pull requests that only touch docs, tests or CI need
+no label. Renovate labels its Nexus upgrades `minor` and Caddy updates `patch`.
 
 ## License
 
