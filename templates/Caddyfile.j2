@@ -2,8 +2,8 @@
 {
 	http_port {{ nexus_caddy_http_port }}
 	https_port {{ nexus_caddy_https_port }}
-	# Local only; needed for zero-downtime "caddy reload".
-	admin localhost:2019
+	# Needed for zero-downtime "caddy reload"; see nexus_caddy_admin_address.
+	admin {{ nexus_caddy_admin_address }}
 }
 
 (nexus_tls) {

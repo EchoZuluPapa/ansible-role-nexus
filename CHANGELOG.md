@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0
+
+- Caddy's admin API is now a Unix socket only root and the Caddy user can use (`nexus_caddy_admin_address`,
+  default `unix//run/caddy/admin.sock|0600`) instead of `localhost:2019`. The admin API is unauthenticated and can
+  change the running config, so on TCP any local user could reconfigure Caddy or read the secrets in
+  `nexus_caddy_environment` (e.g. a DNS API token). Set `nexus_caddy_admin_address: localhost:2019` to keep the old
+  endpoint (e.g. for scraping Caddy metrics). The first run after upgrading restarts Caddy.
+
 ## 1.2.0
 
 - `nexus_tasks`: manage scheduled tasks by name (type, cron schedule, properties, enabled, state) through the tasks

@@ -12,9 +12,12 @@ User={{ nexus_caddy_user }}
 Group={{ nexus_caddy_group }}
 Environment=HOME={{ nexus_caddy_data_dir }}
 EnvironmentFile={{ nexus_caddy_config_dir }}/caddy.env
+# /run/caddy for the admin socket, owned by the Caddy user.
+RuntimeDirectory=caddy
+RuntimeDirectoryMode=0750
 # No --environ: it would log secrets from caddy.env.
 ExecStart={{ nexus_caddy_binary }} run --config {{ nexus_caddy_config_dir }}/Caddyfile --adapter caddyfile
-ExecReload={{ nexus_caddy_binary }} reload --config {{ nexus_caddy_config_dir }}/Caddyfile --adapter caddyfile --force
+ExecReload={{ nexus_caddy_binary }} reload --config {{ nexus_caddy_config_dir }}/Caddyfile --adapter caddyfile --force --address {{ nexus_caddy_admin_address.split('|')[0] }}
 TimeoutStopSec=5s
 LimitNOFILE=1048576
 PrivateTmp=true
