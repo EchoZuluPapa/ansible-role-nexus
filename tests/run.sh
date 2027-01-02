@@ -29,7 +29,6 @@ start() {
     case "$state" in running | degraded) break ;; esac
     sleep 1
   done
-  podman exec nexus-test dnf -q -y install sudo >/dev/null
 }
 
 play() { ansible-playbook -i tests/inventory "$@"; }

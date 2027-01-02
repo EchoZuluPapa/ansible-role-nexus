@@ -236,7 +236,6 @@ The steps it runs, by hand:
 podman network create nxnet
 podman run -d --name nexus-test --network nxnet --network-alias nexus.example.test \
   --systemd=always docker.io/rockylinux/rockylinux:9-ubi-init
-podman exec nexus-test dnf -y install sudo
 ansible-galaxy collection install -r tests/requirements.yml
 ansible-playbook -i tests/inventory tests/test.yml
 ```

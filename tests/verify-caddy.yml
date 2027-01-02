@@ -68,7 +68,7 @@
         test "$(stat -c '%U:%G %a' /run/caddy/admin.sock)" = "caddy:caddy 600"
         ! ss -Hltn sport = :2019 | grep -q .
         test "$(curl -s -o /dev/null -w '%{http_code}' --unix-socket /run/caddy/admin.sock http://localhost/config/)" = 200
-        ! sudo -u nobody curl -s --unix-socket /run/caddy/admin.sock http://localhost/config/
+        ! setpriv --reuid=nobody --regid=nobody --clear-groups curl -s --unix-socket /run/caddy/admin.sock http://localhost/config/
       changed_when: false
 
     - name: Reload works through the socket
